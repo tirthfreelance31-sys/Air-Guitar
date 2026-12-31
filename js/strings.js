@@ -101,6 +101,23 @@ export function mapLengthToNote(lengthPx, viewWidth, viewHeight) {
 }
 
 /**
+ * Return normalized pitch-length factor [0..1] for an E-major note name.
+ * E6 (shortest, cyan) => 0. C#5 (longest, violet) => 1.
+ */
+export function getNoteLengthT(note) {
+  const idx = E_MAJOR_NOTES.indexOf(note);
+  if (idx < 0) return 0.5;
+  return 1 - idx / (E_MAJOR_NOTES.length - 1);
+}
+
+/**
+ * Return the canonical cyan-to-violet HSL color descriptor for an E-major note name.
+ */
+export function getNoteColor(note) {
+  return colorForLengthT(getNoteLengthT(note));
+}
+
+/**
  * Compute aspect-corrected, palm-scale-invariant thumb-index pinch ratio.
  * Lower values mean thumb tip (4) and index tip (8) are closer together.
  *
@@ -171,7 +188,8 @@ export class StringManager {
    * @param {number} viewWidth
    * @param {number} viewHeight
    */
-  update(hands, timestampMs, projectPointFn, viewWidth, viewHeight) {
+  update(hands, timestampMs, projectPointFn, viewWidth, viewHeight, options = {}) {
+    const { allowNewLive = true, onCommitLive = null } = options;
     const pinchedHands = (hands ?? []).filter((hand) => hand.pinched && hand.pinchPoint);
     const bothPinching = pinchedHands.length >= 2;
 
@@ -181,6 +199,10 @@ export class StringManager {
 
     if (bothPinching) {
       this.bothLostSinceMs = null;
+
+      if (!allowNewLive && !this.liveString) {
+        return;
+      }
 
       if (this.requireReleaseBeforeNew || (this.isFull && !this.liveString)) {
         return;
@@ -218,23 +240,32 @@ export class StringManager {
       const graceExpired = timestampMs - this.bothLostSinceMs >= PINCH_CONFIG.releaseGraceMs;
 
       if (anyVisibleReleased || graceExpired) {
-        this._commitLiveString(timestampMs);
+        this._commitLiveString(timestampMs, onCommitLive);
       }
     }
   }
 
-  _commitLiveString(timestampMs) {
+  _commitLiveString(timestampMs, onCommitLive = null) {
     if (!this.liveString) return;
 
-    if (!this.isFull && this.liveString.lengthPx >= PINCH_CONFIG.minStringLengthPx) {
+    const liveSnapshot = this.liveString;
+    this.liveString = null;
+    this.bothLostSinceMs = null;
+
+    if (typeof onCommitLive === "function") {
+      onCommitLive(liveSnapshot, timestampMs);
+      return;
+    }
+
+    if (!this.isFull && liveSnapshot.lengthPx >= PINCH_CONFIG.minStringLengthPx) {
       this.fixedStrings.push({
         id: this.nextId++,
-        a: { ...this.liveString.a },
-        b: { ...this.liveString.b },
-        note: this.liveString.note,
-        noteIndex: this.liveString.noteIndex,
-        lengthT: this.liveString.lengthT,
-        color: this.liveString.color,
+        a: { ...liveSnapshot.a },
+        b: { ...liveSnapshot.b },
+        note: liveSnapshot.note,
+        noteIndex: liveSnapshot.noteIndex,
+        lengthT: liveSnapshot.lengthT,
+        color: liveSnapshot.color,
         isLive: false,
         createdAtMs: timestampMs,
         lastPluckedMs: -Infinity,
@@ -244,9 +275,25 @@ export class StringManager {
       });
       this.lastPluckedNote = null;
     }
+  }
 
+  /**
+   * Replace the fixed string list (used when entering/exiting Learn mode).
+   */
+  setFixedStrings(strings) {
+    this.fixedStrings = Array.isArray(strings) ? [...strings] : [];
     this.liveString = null;
     this.bothLostSinceMs = null;
+    this.lastPluckedNote = null;
+  }
+
+  /**
+   * Append a single pre-built fixed string (e.g. a snapped Learn setup string).
+   */
+  addFixedString(str) {
+    if (!str) return;
+    this.fixedStrings.push(str);
+    this.lastPluckedNote = str.note;
   }
 
   /**

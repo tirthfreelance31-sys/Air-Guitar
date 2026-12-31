@@ -58,3 +58,18 @@ export function mapPointToCanvas(point, transform, applyMirror = false) {
     y: transform.offsetY + point.y * transform.renderedHeight,
   };
 }
+
+/**
+ * Inverse of mapPointToCanvas (with mirrored normalized coordinates).
+ * Converts CSS canvas pixels back into normalized mirrored video coordinates.
+ *
+ * @param {{x: number, y: number}} pointPx
+ * @param {{renderedWidth: number, renderedHeight: number, offsetX: number, offsetY: number}} transform
+ * @returns {{x: number, y: number}}
+ */
+export function unprojectCanvasToNorm(pointPx, transform) {
+  return {
+    x: (pointPx.x - transform.offsetX) / transform.renderedWidth,
+    y: (pointPx.y - transform.offsetY) / transform.renderedHeight,
+  };
+}

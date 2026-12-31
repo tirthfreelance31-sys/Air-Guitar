@@ -1,9 +1,10 @@
 /**
- * Canvas 2D HiDPI renderer for Air Harp (Stages 1–4):
+ * Canvas 2D HiDPI renderer for Air Harp (Free Play + Learn the Song):
  * - Soft luminous glow aesthetic with balanced additive compositing
  * - Colored fading fingertip trails
  * - Fixed & live E-major strings (cyan short -> violet long), round glowing ends, serif italic labels
  * - Damped standing-wave vibration, pluck flash halo, thin ripple rings, and tiny glowing sparks
+ * - Learn mode overlays: dotted ghost target strings, magnetic snap highlight, target pulse, and traveling timing lights
  */
 import { FINGERTIPS, RENDER_CONFIG } from "./config.js";
 import { computeCoverTransform, mapPointToCanvas } from "./coords.js";
@@ -28,7 +29,6 @@ function buildGlowSprite(color, sizePx) {
   const sctx = sprite.getContext("2d");
   const c = sizePx / 2;
 
-  // Soft wide halo tuned to blend delicately without clipping
   const outer = sctx.createRadialGradient(c, c, 0, c, c, c);
   outer.addColorStop(0.0, hexToRgba(color, 0.88));
   outer.addColorStop(0.18, hexToRgba(color, 0.62));
@@ -52,14 +52,14 @@ function buildGlowSprite(color, sizePx) {
   return sprite;
 }
 
-function drawGlowingEnd(ctx, x, y, color, radius, flash = 0) {
+function drawGlowingEnd(ctx, x, y, color, radius, flash = 0, dim = 1) {
   const bloom = 1 + flash * 0.6;
   const outerR = radius * 4.0 * bloom;
   const grad = ctx.createRadialGradient(x, y, 0, x, y, outerR);
-  grad.addColorStop(0.0, "rgba(255, 255, 255, 0.96)");
-  grad.addColorStop(0.18, hsla(color, Math.min(1, 0.86 + flash * 0.14)));
-  grad.addColorStop(0.42, hsla(color, Math.min(1, 0.36 + flash * 0.24)));
-  grad.addColorStop(0.75, hsla(color, 0.08 + flash * 0.08));
+  grad.addColorStop(0.0, `rgba(255, 255, 255, ${0.96 * dim})`);
+  grad.addColorStop(0.18, hsla(color, Math.min(1, 0.86 + flash * 0.14) * dim));
+  grad.addColorStop(0.42, hsla(color, Math.min(1, 0.36 + flash * 0.24) * dim));
+  grad.addColorStop(0.75, hsla(color, (0.08 + flash * 0.08) * dim));
   grad.addColorStop(1.0, hsla(color, 0));
 
   ctx.fillStyle = grad;
@@ -67,7 +67,7 @@ function drawGlowingEnd(ctx, x, y, color, radius, flash = 0) {
   ctx.arc(x, y, outerR, 0, Math.PI * 2);
   ctx.fill();
 
-  ctx.fillStyle = "rgba(255, 255, 255, 0.95)";
+  ctx.fillStyle = `rgba(255, 255, 255, ${0.95 * dim})`;
   ctx.beginPath();
   ctx.arc(x, y, radius * (0.58 + flash * 0.18), 0, Math.PI * 2);
   ctx.fill();
@@ -86,6 +86,166 @@ function drawPluckSparkle(ctx, x, y, color, flash, scaleFactor) {
   ctx.fill();
 }
 
+function drawGhostTarget(ctx, target, isNearSnap, transform, scaleFactor, nowMs) {
+  if (!target) return;
+
+  const p1 = mapPointToCanvas(target.a, transform, false);
+  const p2 = mapPointToCanvas(target.b, transform, false);
+  const midX = (p1.x + p2.x) / 2;
+  const midY = (p1.y + p2.y) / 2;
+  const pulse = 0.5 + 0.5 * Math.sin(nowMs * 0.0045);
+  const color = target.color;
+
+  ctx.save();
+  ctx.globalCompositeOperation = "lighter";
+  ctx.lineCap = "round";
+
+  // Soft wide backing glow when magnetic snap engages
+  if (isNearSnap) {
+    ctx.strokeStyle = hsla(color, 0.34);
+    ctx.lineWidth = 22 * scaleFactor;
+    ctx.beginPath();
+    ctx.moveTo(p1.x, p1.y);
+    ctx.lineTo(p2.x, p2.y);
+    ctx.stroke();
+  }
+
+  // Dotted ghost filament
+  ctx.setLineDash([6 * scaleFactor, 9 * scaleFactor]);
+  ctx.lineDashOffset = -(nowMs * 0.018);
+  ctx.strokeStyle = isNearSnap
+    ? "rgba(255, 255, 255, 0.96)"
+    : hsla({ ...color, l: Math.min(90, color.l + 14) }, 0.55 + pulse * 0.3);
+  ctx.lineWidth = (isNearSnap ? 3.2 : 2.2) * scaleFactor;
+  ctx.beginPath();
+  ctx.moveTo(p1.x, p1.y);
+  ctx.lineTo(p2.x, p2.y);
+  ctx.stroke();
+
+  // Dotted target anchor circles at both ends
+  const endR = (isNearSnap ? 14 : 11 + pulse * 2.5) * scaleFactor;
+  ctx.setLineDash([3.5 * scaleFactor, 4 * scaleFactor]);
+  ctx.lineWidth = (isNearSnap ? 2.2 : 1.6) * scaleFactor;
+  ctx.strokeStyle = isNearSnap ? "rgba(255, 255, 255, 0.95)" : hsla(color, 0.72 + pulse * 0.22);
+
+  for (const pt of [p1, p2]) {
+    ctx.beginPath();
+    ctx.arc(pt.x, pt.y, endR, 0, Math.PI * 2);
+    ctx.stroke();
+
+    const halo = ctx.createRadialGradient(pt.x, pt.y, 0, pt.x, pt.y, endR * 1.9);
+    halo.addColorStop(0.0, hsla(color, isNearSnap ? 0.52 : 0.22 + pulse * 0.1));
+    halo.addColorStop(1.0, hsla(color, 0));
+    ctx.fillStyle = halo;
+    ctx.beginPath();
+    ctx.arc(pt.x, pt.y, endR * 1.9, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  ctx.setLineDash([]);
+  ctx.restore();
+
+  // Note label above ghost
+  const fontSize = Math.round(19 * scaleFactor);
+  ctx.save();
+  ctx.font = `italic 600 ${fontSize}px "Cormorant Garamond", Georgia, "Times New Roman", serif`;
+  ctx.textAlign = "center";
+  ctx.textBaseline = "middle";
+  ctx.shadowColor = "rgba(8, 10, 14, 0.9)";
+  ctx.shadowBlur = 10;
+  ctx.fillStyle = isNearSnap ? "rgba(255, 255, 255, 1)" : hsla({ ...color, l: Math.min(94, color.l + 20) }, 0.96);
+  ctx.fillText(isNearSnap ? `${target.note} · Release` : target.note, midX, midY - 22 * scaleFactor);
+  ctx.restore();
+}
+
+function drawTravelingLights(ctx, lights, fixedStrings, transform, scaleFactor, viewHeight) {
+  if (!lights || lights.length === 0 || !fixedStrings || fixedStrings.length === 0) return;
+
+  const stringByNote = new Map(fixedStrings.map((s) => [s.note, s]));
+
+  ctx.save();
+  ctx.globalCompositeOperation = "lighter";
+
+  for (const light of lights) {
+    const str = stringByNote.get(light.note);
+    if (!str) continue;
+
+    const p1 = mapPointToCanvas(str.a, transform, false);
+    const p2 = mapPointToCanvas(str.b, transform, false);
+    const midX = (p1.x + p2.x) / 2;
+    const midY = (p1.y + p2.y) / 2;
+
+    const startOffsetX = (light.hand === "right" ? 56 : -56) * scaleFactor;
+    const startY = Math.max(24, midY - Math.min(230 * scaleFactor, viewHeight * 0.32));
+    const ctrlX = midX + startOffsetX * 0.72;
+    const ctrlY = (startY + midY) * 0.48;
+
+    const rawP = Math.max(0, Math.min(1, light.progress));
+    // Gentle ease-in-out timing curve arriving cleanly at the midpoint on the beat
+    const t = rawP < 0.5 ? 2 * rawP * rawP : 1 - Math.pow(-2 * rawP + 2, 2) / 2;
+
+    const inv = 1 - t;
+    const orbX = inv * inv * (midX + startOffsetX) + 2 * inv * t * ctrlX + t * t * midX;
+    const orbY = inv * inv * startY + 2 * inv * t * ctrlY + t * t * midY;
+
+    const alpha = light.progress > 1 ? Math.max(0, 1 - (light.progress - 1) / 0.14) : Math.min(1, 0.3 + rawP * 0.7);
+    const color = str.color;
+
+    // Subtle trailing comet tail along the curve
+    if (rawP > 0.03) {
+      ctx.lineCap = "round";
+      const trailSteps = 8;
+      for (let i = 0; i < trailSteps; i += 1) {
+        const t0 = Math.max(0, t - (i + 1) * 0.035);
+        const t1 = Math.max(0, t - i * 0.035);
+        const i0 = 1 - t0;
+        const i1 = 1 - t1;
+        const x0 = i0 * i0 * (midX + startOffsetX) + 2 * i0 * t0 * ctrlX + t0 * t0 * midX;
+        const y0 = i0 * i0 * startY + 2 * i0 * t0 * ctrlY + t0 * t0 * midY;
+        const x1 = i1 * i1 * (midX + startOffsetX) + 2 * i1 * t1 * ctrlX + t1 * t1 * midX;
+        const y1 = i1 * i1 * startY + 2 * i1 * t1 * ctrlY + t1 * t1 * midY;
+        const segAlpha = (1 - i / trailSteps) * 0.45 * alpha;
+        ctx.strokeStyle = hsla(color, segAlpha);
+        ctx.lineWidth = Math.max(1, (1 - i / trailSteps) * 5.2 * scaleFactor);
+        ctx.beginPath();
+        ctx.moveTo(x0, y0);
+        ctx.lineTo(x1, y1);
+        ctx.stroke();
+      }
+    }
+
+    // Shrinking target beat ring converging on the string midpoint
+    if (rawP > 0.35 && light.progress <= 1.04) {
+      const ringProgress = Math.min(1, (rawP - 0.35) / 0.65);
+      const ringRadius = (46 - 38 * ringProgress) * scaleFactor;
+      ctx.strokeStyle = hsla({ ...color, l: Math.min(92, color.l + 18) }, (0.25 + ringProgress * 0.6) * alpha);
+      ctx.lineWidth = (1.1 + ringProgress * 0.9) * scaleFactor;
+      ctx.beginPath();
+      ctx.arc(midX, midY, Math.max(6, ringRadius), 0, Math.PI * 2);
+      ctx.stroke();
+    }
+
+    // Glowing traveling orb
+    const orbOuterR = (light.isNext ? 26 : 19) * scaleFactor;
+    const grad = ctx.createRadialGradient(orbX, orbY, 0, orbX, orbY, orbOuterR);
+    grad.addColorStop(0.0, `rgba(255, 255, 255, ${0.98 * alpha})`);
+    grad.addColorStop(0.24, hsla(color, 0.85 * alpha));
+    grad.addColorStop(0.62, hsla(color, 0.24 * alpha));
+    grad.addColorStop(1.0, hsla(color, 0));
+    ctx.fillStyle = grad;
+    ctx.beginPath();
+    ctx.arc(orbX, orbY, orbOuterR, 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.fillStyle = `rgba(255, 255, 255, ${0.98 * alpha})`;
+    ctx.beginPath();
+    ctx.arc(orbX, orbY, (light.isNext ? 5.2 : 3.8) * scaleFactor, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  ctx.restore();
+}
+
 function drawRipples(ctx, ripples, transform, scaleFactor, nowMs) {
   if (!ripples || ripples.length === 0) return;
 
@@ -96,21 +256,18 @@ function drawRipples(ctx, ripples, transform, scaleFactor, nowMs) {
     const progress = (nowMs - r.createdAtMs) / r.durationMs;
     if (progress < 0 || progress >= 1) continue;
 
-    // Smooth ease-out cubic expansion
     const eased = 1 - Math.pow(1 - progress, 3);
     const fade = Math.pow(1 - progress, 1.65);
     const pos = mapPointToCanvas(r, transform, false);
     const maxRadius = (54 + 46 * r.velocity) * scaleFactor;
     const radius = 6 * scaleFactor + eased * maxRadius;
 
-    // Whisper-soft outer glow ring
     ctx.strokeStyle = hsla(r.color, 0.24 * fade);
     ctx.lineWidth = (4.8 - 2.6 * eased) * scaleFactor;
     ctx.beginPath();
     ctx.arc(pos.x, pos.y, radius, 0, Math.PI * 2);
     ctx.stroke();
 
-    // Crisp thin primary ripple ring
     ctx.strokeStyle = hsla({ ...r.color, l: Math.min(92, r.color.l + 18) }, 0.78 * fade);
     ctx.lineWidth = Math.max(0.65, (1.55 - 0.85 * eased) * scaleFactor);
     ctx.beginPath();
@@ -147,7 +304,6 @@ function drawTrails(ctx, trails, transform, scaleFactor, nowMs) {
       const p1 = mapPointToCanvas(prev, transform, false);
       const p2 = mapPointToCanvas(curr, transform, false);
 
-      // Soft colored outer ribbon
       ctx.strokeStyle = hexToRgba(entry.color, alpha * 0.24);
       ctx.lineWidth = (1.5 + 8.5 * posFactor * life) * scaleFactor;
       ctx.beginPath();
@@ -155,7 +311,6 @@ function drawTrails(ctx, trails, transform, scaleFactor, nowMs) {
       ctx.lineTo(p2.x, p2.y);
       ctx.stroke();
 
-      // Delicate bright core streak
       ctx.strokeStyle = hexToRgba(entry.color, alpha * 0.62);
       ctx.lineWidth = Math.max(0.8, 2.8 * posFactor * life * scaleFactor);
       ctx.beginPath();
@@ -183,7 +338,6 @@ function drawSparks(ctx, sparks, transform, scaleFactor) {
     const pos = mapPointToCanvas(s, transform, false);
     const radius = s.size * scaleFactor * (1 - t * 0.35);
 
-    // Subtle velocity micro-streak for airy motion feel
     const tailScale = 0.028;
     const tail = mapPointToCanvas(
       { x: s.x - s.vx * tailScale, y: s.y - s.vy * tailScale },
@@ -200,7 +354,6 @@ function drawSparks(ctx, sparks, transform, scaleFactor) {
     ctx.lineTo(pos.x, pos.y);
     ctx.stroke();
 
-    // Soft halo dot (fast arc fill, no expensive shadowBlur)
     ctx.fillStyle = hsla(s.color, 0.34 * fade);
     ctx.beginPath();
     ctx.arc(pos.x, pos.y, radius * 2.5, 0, Math.PI * 2);
@@ -250,7 +403,7 @@ function traceStringPath(ctx, p1, p2, dx, dy, len, vibState) {
   ctx.lineTo(p2.x, p2.y);
 }
 
-function drawString(ctx, stringData, transform, scaleFactor, nowMs) {
+function drawString(ctx, stringData, transform, scaleFactor, nowMs, { highlighted = false, dimmed = false } = {}) {
   const p1 = mapPointToCanvas(stringData.a, transform, false);
   const p2 = mapPointToCanvas(stringData.b, transform, false);
   const dx = p2.x - p1.x;
@@ -283,31 +436,31 @@ function drawString(ctx, stringData, transform, scaleFactor, nowMs) {
     }
   }
 
-  const alphaBoost = isLive ? 1 : 0.88 + flash * 0.12;
+  const targetPulse = highlighted ? 0.5 + 0.5 * Math.sin(nowMs * 0.006) : 0;
+  const effectiveFlash = Math.min(1, flash + (highlighted ? 0.25 + targetPulse * 0.35 : 0));
+  const dimFactor = dimmed && flash < 0.05 ? 0.5 : 1;
+  const alphaBoost = (isLive ? 1 : 0.88 + effectiveFlash * 0.12) * dimFactor;
 
   ctx.save();
   ctx.globalCompositeOperation = "lighter";
   ctx.lineCap = "round";
   ctx.lineJoin = "round";
 
-  // Soft wide outer glow
-  ctx.strokeStyle = hsla(color, (isLive ? 0.2 : 0.14 + flash * 0.3) * alphaBoost);
-  ctx.lineWidth = (isLive ? 20 : 14 + flash * 16) * scaleFactor;
+  ctx.strokeStyle = hsla(color, (isLive ? 0.2 : 0.14 + effectiveFlash * 0.34) * alphaBoost);
+  ctx.lineWidth = (isLive ? 20 : 14 + effectiveFlash * 20) * scaleFactor;
   traceStringPath(ctx, p1, p2, dx, dy, len, vibState);
   ctx.stroke();
 
-  // Mid atmospheric glow
-  ctx.strokeStyle = hsla(color, (isLive ? 0.5 : 0.4 + flash * 0.4) * alphaBoost);
-  ctx.lineWidth = (isLive ? 6.4 : 4.8 + flash * 5.0) * scaleFactor;
+  ctx.strokeStyle = hsla(color, (isLive ? 0.5 : 0.4 + effectiveFlash * 0.44) * alphaBoost);
+  ctx.lineWidth = (isLive ? 6.4 : 4.8 + effectiveFlash * 5.6) * scaleFactor;
   traceStringPath(ctx, p1, p2, dx, dy, len, vibState);
   ctx.stroke();
 
-  // Crisp inner filament
   ctx.strokeStyle =
-    isLive || flash > 0.15
-      ? `rgba(255, 255, 255, ${Math.min(1, 0.9 + flash * 0.1)})`
-      : "rgba(245, 250, 255, 0.86)";
-  ctx.lineWidth = (isLive ? 2.0 : 1.55 + flash * 1.4) * scaleFactor;
+    isLive || effectiveFlash > 0.15
+      ? `rgba(255, 255, 255, ${Math.min(1, (0.9 + effectiveFlash * 0.1) * dimFactor)})`
+      : `rgba(245, 250, 255, ${0.86 * dimFactor})`;
+  ctx.lineWidth = (isLive ? 2.0 : 1.55 + effectiveFlash * 1.4) * scaleFactor;
   traceStringPath(ctx, p1, p2, dx, dy, len, vibState);
   ctx.stroke();
 
@@ -316,11 +469,10 @@ function drawString(ctx, stringData, transform, scaleFactor, nowMs) {
   }
 
   const endRadius = (isLive ? 7.4 : 5.6) * scaleFactor;
-  drawGlowingEnd(ctx, p1.x, p1.y, color, endRadius, flash);
-  drawGlowingEnd(ctx, p2.x, p2.y, color, endRadius, flash);
+  drawGlowingEnd(ctx, p1.x, p1.y, color, endRadius, effectiveFlash, dimFactor);
+  drawGlowingEnd(ctx, p2.x, p2.y, color, endRadius, effectiveFlash, dimFactor);
   ctx.restore();
 
-  // Small serif italic note label centered just above the midpoint, always upright
   const midX = (p1.x + p2.x) / 2;
   const midY = (p1.y + p2.y) / 2;
   let angle = Math.atan2(dy, dx);
@@ -328,21 +480,21 @@ function drawString(ctx, stringData, transform, scaleFactor, nowMs) {
     angle += Math.PI;
   }
 
-  const labelOffset = (isLive ? 18 : 15 + flash * 4) * scaleFactor;
-  const fontSize = Math.round((isLive ? 16 : 14 + flash * 2) * scaleFactor);
+  const labelOffset = (isLive ? 18 : 15 + effectiveFlash * 4) * scaleFactor;
+  const fontSize = Math.round((isLive || highlighted ? 17 : 14 + flash * 2) * scaleFactor);
 
   ctx.save();
   ctx.translate(midX, midY);
   ctx.rotate(angle);
-  ctx.font = `italic 500 ${fontSize}px "Cormorant Garamond", Georgia, "Times New Roman", serif`;
+  ctx.font = `italic ${highlighted ? 600 : 500} ${fontSize}px "Cormorant Garamond", Georgia, "Times New Roman", serif`;
   ctx.textAlign = "center";
   ctx.textBaseline = "middle";
-  ctx.shadowColor = "rgba(8, 10, 14, 0.86)";
-  ctx.shadowBlur = 7 + flash * 5;
+  ctx.shadowColor = "rgba(8, 10, 14, 0.88)";
+  ctx.shadowBlur = 7 + effectiveFlash * 6;
   ctx.fillStyle =
-    isLive || flash > 0.2
-      ? `rgba(255, 255, 255, ${0.9 + flash * 0.1})`
-      : hsla({ ...color, l: Math.min(92, color.l + 20) }, 0.9);
+    isLive || highlighted || flash > 0.2
+      ? `rgba(255, 255, 255, ${0.92 + effectiveFlash * 0.08})`
+      : hsla({ ...color, l: Math.min(92, color.l + 20) }, 0.9 * dimFactor);
   ctx.fillText(stringData.note, 0, -labelOffset);
   ctx.restore();
 }
@@ -385,13 +537,12 @@ export class FingertipRenderer {
     this.ctx.clearRect(0, 0, this.viewWidth, this.viewHeight);
   }
 
+  getTransform(videoWidth, videoHeight) {
+    return computeCoverTransform(this.viewWidth, this.viewHeight, videoWidth, videoHeight);
+  }
+
   projectPoint(point, videoWidth, videoHeight) {
-    const transform = computeCoverTransform(
-      this.viewWidth,
-      this.viewHeight,
-      videoWidth,
-      videoHeight,
-    );
+    const transform = this.getTransform(videoWidth, videoHeight);
     if (!transform) return { x: 0, y: 0 };
     return mapPointToCanvas(point, transform, false);
   }
@@ -404,44 +555,68 @@ export class FingertipRenderer {
     videoWidth,
     videoHeight,
     nowMs = performance.now(),
+    learnOverlay = null,
   ) {
     this.resize();
     this.clear();
 
-    const transform = computeCoverTransform(
-      this.viewWidth,
-      this.viewHeight,
-      videoWidth,
-      videoHeight,
-    );
+    const transform = this.getTransform(videoWidth, videoHeight);
     if (!transform) return;
 
     const minDim = Math.min(this.viewWidth, this.viewHeight);
     const scaleFactor = Math.min(1.32, Math.max(0.85, minDim / 760));
     const ctx = this.ctx;
+    const highlightedNote = learnOverlay?.highlightedNote ?? null;
 
-    // 1. Fixed strings (with damped wave vibration & flash)
+    // 1. Fixed strings (with optional Learn target pulse & dimming of non-targets)
     if (fixedStrings && fixedStrings.length > 0) {
       for (const s of fixedStrings) {
-        drawString(ctx, s, transform, scaleFactor, nowMs);
+        const isTarget = Boolean(highlightedNote && s.note === highlightedNote);
+        const isDimmed = Boolean(highlightedNote && s.note !== highlightedNote);
+        drawString(ctx, s, transform, scaleFactor, nowMs, {
+          highlighted: isTarget,
+          dimmed: isDimmed,
+        });
       }
     }
 
-    // 2. Live string stretched between both pinched hands
+    // 2. Dotted ghost target string during Learn Setup
+    if (learnOverlay?.ghostTarget) {
+      drawGhostTarget(
+        ctx,
+        learnOverlay.ghostTarget,
+        Boolean(learnOverlay.ghostNearSnap),
+        transform,
+        scaleFactor,
+        nowMs,
+      );
+    }
+
+    // 3. Live string stretched between both pinched hands
     if (liveString) {
       drawString(ctx, liveString, transform, scaleFactor, nowMs);
     }
 
-    // 3. Thin expanding ripple rings at each pluck
+    // 4. Traveling light timing cues during Play
+    if (learnOverlay?.travelingLights?.length) {
+      drawTravelingLights(
+        ctx,
+        learnOverlay.travelingLights,
+        fixedStrings,
+        transform,
+        scaleFactor,
+        this.viewHeight,
+      );
+    }
+
+    // 5. Thin expanding ripple rings, fading trails, and sparks
     if (effects) {
       drawRipples(ctx, effects.ripples, transform, scaleFactor, nowMs);
-      // 4. Colored fading fingertip trails
       drawTrails(ctx, effects.trails, transform, scaleFactor, nowMs);
-      // 5. Tiny glowing pluck sparks
       drawSparks(ctx, effects.sparks, transform, scaleFactor);
     }
 
-    // 6. Luminous fingertip dots on top so they lead each colored trail cleanly
+    // 6. Luminous fingertip dots on top
     if (hands && hands.length > 0) {
       const drawSize = RENDER_CONFIG.baseDotRadius * scaleFactor * RENDER_CONFIG.glowScale * 2;
       const half = drawSize / 2;

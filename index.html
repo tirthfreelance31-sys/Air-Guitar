@@ -47,12 +47,62 @@
           <span class="hud-divider" aria-hidden="true"></span>
           <span class="hud-status" id="hand-status" aria-live="polite">0 / 2 hands</span>
         </div>
-        <button type="button" class="hud-btn" id="stop-btn">Stop</button>
+        <div class="hud-actions">
+          <button type="button" class="hud-btn hud-btn--mode" id="mode-toggle-btn">
+            Learn the song
+          </button>
+          <button type="button" class="hud-btn" id="stop-btn">Stop</button>
+        </div>
       </header>
 
+      <!-- Large short-instruction banner shown only during Learn the song mode -->
+      <aside class="learn-banner" id="learn-banner" hidden aria-live="polite">
+        <span class="learn-step" id="learn-step">Setup 1 / 8</span>
+        <div class="learn-headline" id="learn-headline">Pinch &amp; pull E6</div>
+        <div class="learn-subline" id="learn-subline">Left hand side</div>
+        <div class="learn-feedback" id="learn-feedback" hidden></div>
+      </aside>
+
+      <!-- Free play hint (unchanged) -->
       <p class="key-hint" id="key-hint" hidden aria-hidden="true">
         Pinch both hands to place &middot; Swipe across to pluck &middot; <kbd>U</kbd> undo &middot; <kbd>C</kbd> clear
       </p>
+
+      <!-- Learn mode controls -->
+      <div class="learn-controls" id="learn-controls" hidden>
+        <button type="button" class="hud-btn hud-btn--accent" id="auto-setup-btn">
+          Set up for me
+        </button>
+        <button type="button" class="hud-btn hud-btn--accent" id="go-play-btn" hidden>
+          Play
+        </button>
+        <button type="button" class="hud-btn" id="skip-btn">Skip</button>
+        <button type="button" class="hud-btn" id="restart-btn">Restart</button>
+      </div>
+
+      <!-- Score card at end of timed Play -->
+      <section class="score-layer" id="score-layer" hidden aria-labelledby="score-title">
+        <div class="prompt-card score-card">
+          <span class="learn-step" id="score-song-title">E Major Cascade</span>
+          <h2 class="score-title" id="score-title">Nice playing!</h2>
+          <div class="score-main">
+            <span class="score-hits" id="score-hits">0 / 15</span>
+            <span class="score-points" id="score-points">0 pts</span>
+          </div>
+          <div class="score-stats">
+            <span id="score-perfect">Perfect: 0</span>
+            <span class="hud-divider" aria-hidden="true"></span>
+            <span id="score-good">Good: 0</span>
+            <span class="hud-divider" aria-hidden="true"></span>
+            <span id="score-missed">Missed: 0</span>
+          </div>
+          <div class="prompt-actions prompt-actions--wrap">
+            <button type="button" class="primary-btn" id="replay-btn">Replay</button>
+            <button type="button" class="secondary-btn" id="back-to-learn-btn">Learn again</button>
+            <button type="button" class="secondary-btn" id="score-free-play-btn">Free play</button>
+          </div>
+        </div>
+      </section>
 
       <section
         class="prompt-layer"
@@ -66,8 +116,9 @@
             Pinch both hands to stretch glowing E-major strings, release to fix them,
             and swipe any fingertip across a string to play. Runs locally in your browser.
           </p>
-          <div class="prompt-actions">
+          <div class="prompt-actions prompt-actions--wrap">
             <button type="button" class="primary-btn" id="start-btn">Start</button>
+            <button type="button" class="secondary-btn" id="start-learn-btn">Learn the song</button>
           </div>
           <p class="status-line" id="loading-status" role="status" aria-live="polite" hidden></p>
         </div>
