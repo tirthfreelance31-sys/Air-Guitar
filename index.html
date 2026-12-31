@@ -1,0 +1,94 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <title>Air Harp</title>
+    <meta
+      name="description"
+      content="Browser-based air harp: pinch both hands to place glowing E-major strings and swipe any fingertip across them for bright Karplus-Strong harp tones."
+    />
+    <meta name="theme-color" content="#0b0d10" />
+    <link
+      rel="icon"
+      type="image/svg+xml"
+      href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%230b0d10'/%3E%3Ccircle cx='16' cy='16' r='8' fill='%2338e8ff' fill-opacity='0.28'/%3E%3Ccircle cx='16' cy='16' r='4' fill='%23ffffff'/%3E%3C/svg%3E"
+    />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@1,500;1,600&family=DM+Sans:wght@400;500;600&family=Instrument+Sans:wght@500;600&display=swap"
+      rel="stylesheet"
+    />
+    <link rel="stylesheet" href="./styles.css" />
+  </head>
+  <body>
+    <main class="stage" id="stage" data-state="idle">
+      <video
+        id="webcam"
+        class="stage-video"
+        autoplay
+        playsinline
+        muted
+        aria-label="Mirrored webcam feed"
+      ></video>
+      <div class="stage-vignette" aria-hidden="true"></div>
+      <canvas
+        id="overlay"
+        class="stage-canvas"
+        aria-label="Tracked fingertip and glowing harp string overlay"
+      ></canvas>
+
+      <header class="hud" id="hud" hidden>
+        <div class="hud-group">
+          <span class="hud-brand" id="note-status" aria-live="polite">Air Harp</span>
+          <span class="hud-divider" aria-hidden="true"></span>
+          <span class="hud-status" id="string-count" aria-live="polite">0 / 10 strings</span>
+          <span class="hud-divider" aria-hidden="true"></span>
+          <span class="hud-status" id="hand-status" aria-live="polite">0 / 2 hands</span>
+        </div>
+        <button type="button" class="hud-btn" id="stop-btn">Stop</button>
+      </header>
+
+      <p class="key-hint" id="key-hint" hidden aria-hidden="true">
+        Pinch both hands to place &middot; Swipe across to pluck &middot; <kbd>U</kbd> undo &middot; <kbd>C</kbd> clear
+      </p>
+
+      <section
+        class="prompt-layer"
+        id="prompt-layer"
+        aria-labelledby="app-title"
+        aria-describedby="app-subtitle"
+      >
+        <div class="prompt-card" id="start-panel">
+          <h1 class="prompt-title" id="app-title">Air Harp</h1>
+          <p class="prompt-subtitle" id="app-subtitle">
+            Pinch both hands to stretch glowing E-major strings, release to fix them,
+            and swipe any fingertip across a string to play. Runs locally in your browser.
+          </p>
+          <div class="prompt-actions">
+            <button type="button" class="primary-btn" id="start-btn">Start</button>
+          </div>
+          <p class="status-line" id="loading-status" role="status" aria-live="polite" hidden></p>
+        </div>
+
+        <div
+          class="prompt-card prompt-card--error"
+          id="error-panel"
+          role="alert"
+          aria-live="assertive"
+          hidden
+        >
+          <h2 class="error-title" id="error-title">Camera access blocked</h2>
+          <p class="error-message" id="error-message"></p>
+          <ul class="error-tips" id="error-tips"></ul>
+          <div class="prompt-actions">
+            <button type="button" class="primary-btn" id="retry-btn">Try Again</button>
+          </div>
+        </div>
+      </section>
+    </main>
+
+    <script type="module" src="./js/app.js"></script>
+  </body>
+</html>
